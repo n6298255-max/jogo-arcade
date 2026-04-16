@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Arcade AAA+</title>
+<style>
+:root{--bg:#020617;--card:#0f172a;--accent:#38bdf8;--gold:#f59e0b}
+body{margin:0;font-family:Arial;background:var(--bg);color:#fff;text-align:center}
+canvas{background:#020617;border:2px solid var(--accent);border-radius:12px;margin:10px auto;display:block}
+.menu{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,#020617,#0f172a)}
+.card{background:var(--card);padding:20px;border-radius:15px;box-shadow:0 0 30px rgba(0,0,0,.5)}
+button{padding:10px 16px;margin:5px;border:none;border-radius:10px;background:var(--accent);font-weight:bold}
+.hud{position:absolute;top:10px;left:10px}
+.shop,.ach{max-height:200px;overflow:auto;margin-top:10px;text-align:left}
+.item{display:flex;justify-content:space-between;padding:6px;border-bottom:1px solid #1f2937}
+.badge{background:#111827;padding:4px 8px;border-radius:999px}
+</style>
+</head>
+<body>
+
+<div class="menu" id="menu">
+  <div class="card">
+    <h1>🎮 ARCADE AAA+</h1>
+    <div class="badge">💰 Moedas: <span id="coinsUI">0</span></div>
+    <div>
+      <button id="startBtn">▶ Jogar</button>
+      <button id="muteBtn">🔊 Som</button>
+    </div>
+
+    <h3>🛒 Loja de Skins</h3>
+    <div id="shop" class="shop"></div>
+
+    <h3>🏆 Conquistas</h3>
+    <div id="ach" class="ach"></div>
+  </div>
+</div>
+
+<canvas id="gameCanvas" width="400" height="500"></canvas>
+<div class="hud" id="hud"></div>
+
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+
+const canvas=document.getElementById('gameCanvas');
+const ctx=canvas.getContext('2d');
+const menu=document.getElementById('menu');
+const hud=document.getElementById('hud');
+const coinsUI=document.getElementById('coinsUI');
+
+let muted=false;
+let player,enemies,score,lives,level,playing,skin='blue';
+
+// 💰 moedas persistentes
+let coins=parseInt(localStorage.getItem('coins')||0);
+let owned=JSON.parse(localStorage.getItem('skins')||'["blue"]');
+let achievements=JSON.parse(localStorage.getItem('ach')||'[]');
+coinsUI.textContent=coins;
+
+const skins=[
+ {id:'blue',color:'#38bdf8',price:0},
+ {id:'red',color:'#ef4444',price:50},
+ {id:'gold',color:'#f59e0b',price:100}
+];
+
+function saveData(){
+ localStorage.setItem('coins',coins);
+ localStorage.setItem('skins',JSON.stringify(owned));
+ localStorage.setItem('ach',JSON.stringify(achievements));
+}
+
+// 🛒 loja
+function renderShop(){
+ shop.innerHTML='';
+ skins.forEach(s=>{
+  const ownedSkin=owned.includes(s.id);
+  shop.innerHTML+=`<div class='item'>
+   <span>${s.id}</span>
+   <span>
+     ${ownedSkin?'<button onclick="selectSkin(\''+s.id+'\')">Usar</button>':`<button onclick="buySkin('${s.id}')">💰 ${s.price}</button>`}
+   </span>
+  </div>`;
+ });
+}
+
+window.buySkin=function(id){
+ const s=skins.find(x=>x.id===id);
+ if(coins>=s.price){
+  coins-=s.price;
+  owned.push(id);
+  coinsUI.textContent=coins;
+  saveData();
+  renderShop();
+ }
+}
+
+window.selectSkin=function(id){skin=id}
+
+// 🏆 conquistas
+function unlock(name){
+ if(!achievements.includes(name)){
+  achievements.push(name);
+  saveData();
+  renderAch();
+ }
+}
+
+function renderAch(){
+ ach.innerHTML='';
+ achievements.forEach(a=>ach.innerHTML+=`<div class='item'>🏆 ${a}</div>`);
+}
+
+// 🎮 jogo
+function start(){menu.style.display='none';reset()}
+startBtn.onclick=start;
+
+function reset(){
+ player={x:180,y:440,w:40,h:40,s:6};
+ enemies=[]; score=0; lives=3; level=1; playing=true;
+}
+
+function spawnEnemy(){
+ enemies.push({x:Math.random()*360,y:-30,w:30,h:30,s:2+Math.random()*2+level});
+}
+
+function hit(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y}
+
+function update(){
+ if(!playing)return;
+ level=1+Math.floor(score/400);
+ if(Math.random()<0.04)spawnEnemy();
+
+ enemies.forEach(e=>{
+  e.y+=e.s;
+  if(hit(player,e)){
+   lives--; e.y=600;
+   if(lives<=0){
+    playing=false;
+    coins+=Math.floor(score/10);
+    coinsUI.textContent=coins;
+    if(score>1000)unlock('Sobreviveu bem!');
+    if(score>2000)unlock('Mestre do jogo');
+    saveData();
+    menu.style.display='flex';
+   }
+  }
+ });
+ enemies=enemies.filter(e=>e.y<500);
+ score++;
+}
+
+function draw(){
+ ctx.clearRect(0,0,400,500);
+ const color=skins.find(s=>s.id===skin).color;
+ ctx.fillStyle=color;
+ ctx.fillRect(player.x,player.y,player.w,player.h);
+ ctx.fillStyle='red';
+ enemies.forEach(e=>ctx.fillRect(e.x,e.y,e.w,e.h));
+ hud.innerText=`Score:${score} Vidas:${lives} Nível:${level}`;
+}
+
+function loop(){update();draw();requestAnimationFrame(loop)}
+
+let ml=false,mr=false;
+document.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')ml=true;if(e.key==='ArrowRight')mr=true});
+document.addEventListener('keyup',e=>{if(e.key==='ArrowLeft')ml=false;if(e.key==='ArrowRight')mr=false});
+
+function move(){
+ if(player){
+  if(ml&&player.x>0)player.x-=player.s;
+  if(mr&&player.x<360)player.x+=player.s;
+ }
+ requestAnimationFrame(move);
+}
+
+// testes
+console.assert(Array.isArray(skins));
+console.assert(typeof buySkin==='function');
+
+renderShop(); renderAch(); loop(); move();
+
+});
+</script>
+</body>
+</html>
